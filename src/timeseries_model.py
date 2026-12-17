@@ -6,11 +6,17 @@ import torch
 from chronos import Chronos2Pipeline, Chronos3Pipeline
 from transformers import set_seed
 from sklearn.metrics import mean_squared_error, r2_score
+from pathlib import Path
 
 SEED = 1628870
 
 
-def timeseries_model(data_path = "data/raw/stock_data.csv", actions_path = "share_actions.csv"):
+def timeseries_model(data_path = None, actions_path = None):
+    if data_path is None:
+        import kagglehub
+
+        dataset_dir = kagglehub.dataset_download("rohanrao/nifty50-stock-market-data")
+        data_path = Path(dataset_dir) / "NIFTY50_all.csv"
     data = pd.read_csv(data_path) #load and sort the data
     data = data[data["Series"] == "EQ"].copy()
     data["Date"] = pd.to_datetime(data["Date"])
@@ -45,11 +51,17 @@ def timeseries_model(data_path = "data/raw/stock_data.csv", actions_path = "shar
     val_start = dates[int(len(dates) * 0.70)]
     test_start = dates[int(len(dates) * 0.85)]
 
-    actions = pd.read_csv(actions_path, parse_dates = ["Date"])
-    actions = actions.set_index(["Symbol", "Date"])["share_multiplier"]
+    data["multiplier"] = 1.0
 
-    stock_dates = pd.MultiIndex.from_frame(data[["Symbol", "Date"]])
-    data["multiplier"] = actions.reindex(stock_dates, fill_value = 1).to_numpy()
+    if actions_path is not None:
+        actions = pd.read_csv(actions_path, parse_dates=["Date"])
+        actions = actions.set_index(["Symbol", "Date"])["share_multiplier"]
+
+        stock_dates = pd.MultiIndex.from_frame(data[["Symbol", "Date"]])
+        data["multiplier"] = actions.reindex(
+            stock_dates, fill_value=1
+        ).to_numpy(dtype=float)
+
 
     log_prices = np.log(data["Close"].where(data["Close"] > 0)) #calculate log returns
     price_returns = log_prices.groupby(data["Symbol"]).diff()
@@ -101,7 +113,7 @@ def timeseries_model(data_path = "data/raw/stock_data.csv", actions_path = "shar
     models = [
         ("Chronos-2", Chronos2Pipeline, "amazon/chronos-2", False),
         ("Chronos-2 LoRA", Chronos2Pipeline, "amazon/chronos-2", True),
-        ("Chronos-3", Chronos3Pipeline, "amazon/chronos-3-large", False)
+        ("Chronos-3", Chronos3Pipeline, "amazon/chronos-3-small", False)
     ]
 
     results = []
